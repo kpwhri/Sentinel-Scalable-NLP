@@ -5,6 +5,20 @@ library("tidyr")
 library("tibble")
 library("readr")
 library("here")
+library("arsenal")
+library("knitr")
+library("kableExtra")
+library("gtsummary")
+library("flextable")
+# add for sessionInfo()
+library("optparse")
+library("purrr")
+library("stringr")
+library("ggplot2")
+library("cowplot")
+library("PheNorm")
+library("ROCR")
+library("WeightedROC")
 
 here::i_am("README.md")
 
@@ -115,3 +129,110 @@ gold_set %>%
   count(Sentinel_GS, EPIRSD) %>% 
   pivot_wider(names_from = Sentinel_GS, values_from = n, values_fill = 0) %>% 
   write.csv(paste0(results_output_dir, "kpwa_epi_vs_goldstandard.csv"))
+
+# describe the encounters with and without enough clinical text --------------------
+all_encounters <- haven::read_sas(paste0(proj_root, "Programming/data/PHI_Interim/Extract Note Text and SM Records/clinical_text_measures.sas7bdat")) %>% 
+  mutate(sufficient_text = as.numeric((N_NOTES_W_SM >= 1) & (TOT_NOTES_CHARCOUNT_W_SM >= 500)))
+
+the_encounters <- all_encounters %>% 
+  filter(Age >= 16, Visit_Start_Date >= as.Date("2016-01-01") & Visit_Start_Date <= as.Date("2023-03-31"))
+nrow(all_encounters); table(all_encounters$sufficient_text)
+nrow(the_encounters); table(the_encounters$sufficient_text)
+# create a table
+create_text_summary_table <- arsenal::tableby(sufficient_text ~ Age + ASSIGN_PATH + SEX + White + black + asian + 
+                                           hawaiian + natamer + other + HISPANIC + ChartAvail + ANTIHISTRSD + 
+                                           EPIRSD + EXT_ENCOUNTER + INT_ENCOUNTER + ANA_DX_N_ENCS + TOT_NOTES_CHARCOUNT_W_SM,
+                                         data = the_encounters,
+                                         control = arsenal::tableby.control(
+                                           test = FALSE, total = TRUE,
+                                           cat.stats = c("countpct", "Nmiss"),
+                                           numeric.stats=c("meansd", "median", "q1q3", "range", "Nmiss"),
+                                           stats.labels=list(Nmiss='Missing values', 
+                                                             meansd = 'Mean(SD)', 
+                                                             median='Median', 
+                                                             q1q3='IQR',
+                                                             range = 'Range'),
+                                           digits.pct = 2L, 
+                                           digits = 2L
+                                         ))
+text_table_1 <- summary(create_text_summary_table, text = TRUE)
+text_table_1_df <- as.data.frame(text_table_1)
+write.csv(text_table_1_df, file = paste0(results_output_dir, "text_table_1.csv"))
+
+
+# table 1 another way
+text_table_1_v2 <- the_encounters %>% 
+  mutate(race_mult = as.numeric(rowSums(across(White:other)) > 1),
+         race_fct = factor(
+    case_when(
+      race_mult == 1 ~ 1,
+      White == 1 ~ 2,
+      black == 1 ~ 3,
+      asian == 1 ~ 4,
+      hawaiian == 1 ~ 5,
+      natamer == 1 ~ 6,
+      other == 1 ~ 7
+    ), labels = c("Multiple", "White", "Black", "Asian", "Native Hawaiian / Pacific Islander", "Alaska Native / Native American", "No race recorded")
+  )) %>% 
+  select(sufficient_text, Age, ASSIGN_PATH, SEX, race_fct, HISPANIC, ChartAvail, ANTIHISTRSD, EPIRSD,
+         EXT_ENCOUNTER, INT_ENCOUNTER, ANA_DX_N_ENCS, TOT_NOTES_CHARCOUNT_W_SM) %>% 
+  gtsummary::tbl_summary(by = "sufficient_text",
+                         statistic = list(
+                           all_continuous() ~ "{mean} ({sd})",
+                           all_categorical() ~ "{n} ({p}%)"
+                         ),
+                         type = list(
+                           ANA_DX_N_ENCS ~ "continuous"
+                         ),
+                         digits = all_continuous() ~ 1,
+                         label = list(
+                           Age ~ "Age (years)",
+                           ASSIGN_PATH ~ "Walsh et al. (2013) Path",
+                           SEX ~ "Sex",
+                           race_fct ~ "Race",
+                           HISPANIC ~ "Hispanic",
+                           ChartAvail ~ "Chart probably available",
+                           ANTIHISTRSD ~ "Administration of antihistamine",
+                           EPIRSD ~ "Administration of epinephrine",
+                           EXT_ENCOUNTER ~ "Any external encounters meeting Walsh criteria",
+                           INT_ENCOUNTER ~ "Any internal encounters meeting Walsh criteria",
+                           ANA_DX_N_ENCS ~ "Count of anaphylaxis diagnosis codes",
+                           TOT_NOTES_CHARCOUNT_W_SM ~ "Total character count of all notes (including secure messages)"
+                         ),
+                         missing_text = "Missing")  %>%
+  gtsummary::modify_header(all_stat_cols() ~ "**{level}**\nN = {n}") %>%
+  gtsummary::modify_spanning_header(all_stat_cols() ~ "**Sufficient Text**") %>%
+  gtsummary::add_overall(col_label = "**Overall**\nN = {N}") %>%
+  gtsummary::modify_footnote(stat_0 ~ "For categorical variables, we report n (%); for continuous variables, we report mean (SD).",
+                             stat_1 = NA, stat_2 = NA)
+
+flextable::save_as_docx(
+  path = paste0(results_output_dir, "sufficient_text_table_1.docx"),
+  text_table_1_v2 %>% 
+    gtsummary::as_flex_table() %>%
+    flextable::set_table_properties(layout = "autofit"),
+  pr_section = officer::prop_section(page_size = officer::page_size(
+    width = 21/2.54, height = 29.7/2.54, orient = "portrait"
+  ), type = "continuous", page_margins = officer::page_mar())
+  
+)
+
+# print out SessionInfo() to file
+capture.output(sessionInfo(), file = paste0(results_output_dir, "sessionInfo.txt"))
+info <- capture.output(sessionInfo())
+
+# Save as high-resolution PNG
+png(paste0(results_output_dir, "sessionInfo.png"), width = 2400, height = 3000, res = 300)
+
+grid::grid.newpage()
+grid::grid.text(
+  paste(info, collapse = "\n"),
+  x = 0.03, y = 0.98,
+  just = c("left", "top"),
+  gp = grid::gpar(
+    fontsize = 9,
+    fontfamily = "mono"
+  )
+)
+
+dev.off()
