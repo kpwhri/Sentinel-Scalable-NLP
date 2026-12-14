@@ -15,6 +15,7 @@ library("cowplot")
 library("PheNorm")
 library("ROCR")
 library("WeightedROC")
+library("vimp")
 library("here")
 
 here::i_am("README.md")

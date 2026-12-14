@@ -299,29 +299,33 @@ get_performance_metrics <- function(predictions = NULL, labels = NULL, Z = NULL,
   }
   # get EIF-based intervals for all values
   sens_cis <- do.call(rbind.data.frame, 
-                      lapply(as.list(cutoffs), function(x) 
+                      lapply(as.list(cutoffs), function(x) {
                         get_eif_interval(predictions = predictions, labels = labels, 
                                          weights = weights, measure = "sensitivity",
-                                         scale = scale, cutoff = x, estimate_ipc_eif_pred = FALSE))
+                                         scale = scale, cutoff = x, estimate_ipc_eif_pred = FALSE)
+                      })
   )
   spec_cis <- do.call(rbind.data.frame, 
-                      lapply(as.list(cutoffs), function(x) 
+                      lapply(as.list(cutoffs), function(x) {
                         get_eif_interval(predictions = predictions, labels = labels, 
                                          weights = weights, measure = "specificity",
-                                         scale = scale, cutoff = x, estimate_ipc_eif_pred = FALSE))
+                                         scale = scale, cutoff = x, estimate_ipc_eif_pred = FALSE)
+                      })
   )
   ppv_cis <- do.call(rbind.data.frame, 
-                     lapply(as.list(cutoffs), function(x) 
+                     lapply(as.list(cutoffs), function(x) {
                        tryCatch(get_eif_interval(predictions = predictions, labels = labels, 
                                                  weights = weights, measure = "ppv",
                                                  scale = scale, cutoff = x, estimate_ipc_eif_pred = FALSE),
-                                error = function(e) list("se" = NA, "cil" = NA, "ciu" = NA)))
+                                error = function(e) list("se" = NA, "cil" = NA, "ciu" = NA))
+                     })
   )
   npv_cis <- do.call(rbind.data.frame, 
-                     lapply(as.list(cutoffs), function(x) 
+                     lapply(as.list(cutoffs), function(x) {
                        get_eif_interval(predictions = predictions, labels = labels, 
                                         weights = weights, measure = "npv",
-                                        scale = scale, cutoff = x, estimate_ipc_eif_pred = FALSE))
+                                        scale = scale, cutoff = x, estimate_ipc_eif_pred = FALSE)
+                     })
   )
   perf <- list("Sensitivity" = cbind.data.frame("perf" = sens, sens_cis), 
                "Specificity" = cbind.data.frame("perf" = spec, spec_cis),
